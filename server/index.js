@@ -662,7 +662,8 @@ app.get("/api/access-info", (req, res) => {
 app.get(
   "/api/activities",
   handleRoute((req, res) => {
-    res.json(getActivities({ includeInactive: req.query.includeInactive === "true" }));
+    const includeInactive = req.query.includeInactive === "true";
+    res.json(getActivities({ includeInactive, checkSlots: !includeInactive }));
   })
 );
 

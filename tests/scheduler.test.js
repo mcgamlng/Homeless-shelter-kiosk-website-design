@@ -260,7 +260,10 @@ test("daily rebalance fills independent activity lanes before moving later", () 
   const startingNow = result.filter((item) => item.scheduled_start === "2026-06-23T22:30:00.000Z");
 
   assert.equal(startingNow.length, 3);
-  assert.equal(new Set(startingNow.map((item) => item.activity_id)).size, 3);
+  assert.equal(
+    new Set(startingNow.map((item) => [item.activity_id, item.room_number].join("/"))).size,
+    3
+  );
   assert.equal(new Set(startingNow.map((item) => item.guest_id)).size, 3);
 });
 

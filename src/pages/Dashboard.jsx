@@ -1,3 +1,4 @@
+import { roomCount } from "../../shared/showerRooms.js";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowDown,
@@ -85,7 +86,7 @@ export default function Dashboard() {
         const alert = {
           id: item.id,
           guestName: item.guest_name,
-          activityName: item.activity_name,
+          activityName: roomLabel(item),
           minutesLeft,
           notificationTag: `activity-alarm-${item.id}`,
           nativeAlarmId: `end-${item.id}`
@@ -168,10 +169,10 @@ export default function Dashboard() {
               id: `start-${item.id}`,
               triggerAt: startsAt - 5 * 60_000,
               guestName: item.guest_name,
-              activityName: item.activity_name,
+              activityName: roomLabel(item),
               minutesLeft: 5,
               title: `${item.guest_name} is ready soon`,
-              body: `${item.activity_name} starts at ${formatTime(item.scheduled_start)}. Please call the guest.`
+              body: `${roomLabel(item)} starts at ${formatTime(item.scheduled_start)}. Please call the guest.`
             }
           ];
         }
@@ -183,9 +184,9 @@ export default function Dashboard() {
               id: `end-${item.id}`,
               triggerAt: new Date(item.scheduled_end).getTime() - minutesLeft * 60_000,
               guestName: item.guest_name,
-              activityName: item.activity_name,
+              activityName: roomLabel(item),
               minutesLeft,
-              title: `${minutesLeft} minutes left: ${item.activity_name}`,
+              title: `${minutesLeft} minutes left: ${roomLabel(item)}`,
               body: `${item.guest_name} is nearing the end of this activity.`
             }
           ];
@@ -221,16 +222,25 @@ export default function Dashboard() {
   const timedActivities = useMemo(() => {
     if (!data) return [];
     const matchingIds = new Set(timedItems.map((item) => Number(item.activity_id)));
-    return data.activities.filter((activity) => {
-      if (!activity.active || !activity.time_limit_enabled) return false;
-      if (activityFilter !== "all" && String(activity.id) !== String(activityFilter)) return false;
-      return !query.trim() || matchingIds.has(Number(activity.id));
-    });
+    return data.activities
+      .filter((activity) => {
+        if (!activity.active || !activity.time_limit_enabled) return false;
+        if (activityFilter !== "all" && String(activity.id) !== String(activityFilter))
+          return false;
+        return !query.trim() || matchingIds.has(Number(activity.id));
+      })
+      .flatMap((activity) =>
+        Array.from({ length: roomCount(activity.name) }, (_, index) => ({
+          ...activity,
+          id: [activity.id, index + 1].join("/"),
+          name: roomCount(activity.name) > 1 ? "Shower " + (index + 1) : activity.name
+        }))
+      );
   }, [activityFilter, data, query, timedItems]);
   const itemsByActivity = useMemo(
     () =>
       timedItems.reduce((acc, item) => {
-        const key = Number(item.activity_id);
+        const key = [item.activity_id, item.room_number || 1].join("/");
         if (!acc[key]) acc[key] = [];
         acc[key].push(item);
         return acc;
@@ -238,7 +248,7 @@ export default function Dashboard() {
     [timedItems]
   );
   const staffActionItems = useMemo(
-    () => getStaffActionItems(data?.scheduledItems || [], clockNow),
+    () => getStaffActionItems(data?.scheduledItems || [], clockNow, 5, Infinity),
     [clockNow, data?.scheduledItems]
   );
 
@@ -689,7 +699,7 @@ function StaffActionCenter({ items, nowMs, onStatus }) {
                 </strong>
                 <span>
                   <MapPin size={15} />
-                  {item.activity_name}
+                  {roomLabel(item)}
                 </span>
               </div>
               <div className="staff-action-time">
@@ -752,7 +762,7 @@ function UntimedQueue({ data, items, onClearGuest, onStatus }) {
                     {item.guest_name}
                   </strong>
                   <span>
-                    {item.activity_name}
+                    {roomLabel(item)}
                     {item.service_spot_status === "waitlist"
                       ? ` - Waitlist #${item.service_spot_number || ""}`
                       : item.service_spot_number
@@ -854,7 +864,7 @@ function MobileScheduleCard(props) {
           {item.status}
         </span>
       </div>
-      <strong className="mobile-card-activity-name">{item.activity_name}</strong>
+      <strong className="mobile-card-activity-name">{roomLabel(item)}</strong>
       <span className="calendar-time">
         {formatTime(item.scheduled_start)} - {formatTime(item.scheduled_end)}
       </span>
@@ -928,7 +938,7 @@ function CalendarBlock(props) {
         transform: drag ? `translateY(${drag.y - drag.startY}px)` : undefined
       }}
       tabIndex={0}
-      aria-label={`${item.guest_name}, ${item.activity_name}, ${item.status}, ${formatTime(
+      aria-label={`${item.guest_name}, ${roomLabel(item)}, ${item.status}, ${formatTime(
         item.scheduled_start
       )} to ${formatTime(item.scheduled_end)}`}
     >
@@ -939,7 +949,7 @@ function CalendarBlock(props) {
             {item.status}
           </span>
         </div>
-        <strong className="calendar-block-activity">{item.activity_name}</strong>
+        <strong className="calendar-block-activity">{roomLabel(item)}</strong>
         <span className="calendar-time">
           {formatTime(item.scheduled_start)} - {formatTime(item.scheduled_end)}
         </span>
@@ -1136,7 +1146,7 @@ async function showActivityNotification(alert) {
 async function showStartingSoonNotification(item) {
   return showDeviceNotification({
     title: `${item.guest_name} is ready soon`,
-    body: `${item.activity_name} starts at ${formatTime(item.scheduled_start)}. Please call the guest.`,
+    body: `${roomLabel(item)} starts at ${formatTime(item.scheduled_start)}. Please call the guest.`,
     tag: `activity-start-${item.id}`,
     requireInteraction: true
   });
@@ -1250,4 +1260,10 @@ function ceilToHour(date) {
   const next = floorToHour(date);
   if (next < date) next.setHours(next.getHours() + 1);
   return next;
+}
+
+function roomLabel(item) {
+  return roomCount(item.activity_name) > 1
+    ? "Shower " + (item.room_number || 1)
+    : item.activity_name;
 }

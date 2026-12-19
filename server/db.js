@@ -157,6 +157,7 @@ function migrateDatabase(database) {
     "TEXT NOT NULL DEFAULT 'confirmed'"
   );
   ensureColumn(database, "scheduled_activity_items", "service_spot_number", "INTEGER");
+  ensureColumn(database, "scheduled_activity_items", "room_number", "INTEGER NOT NULL DEFAULT 1");
   const staffColumnsBeforeSectionPermissions = tableColumns(database, "staff_users");
   const hadAdminSectionPermissions =
     staffColumnsBeforeSectionPermissions.has("can_admin_excel") &&

@@ -1,3 +1,4 @@
+import { roomCount } from "../shared/showerRooms.js";
 const ACTIVE_ITEM_STATUSES = new Set(["Waiting", "In Progress"]);
 const FINAL_ITEM_STATUSES = new Set(["Completed", "Skipped"]);
 const DEFAULT_WORKDAY_START = "08:00";
@@ -161,7 +162,29 @@ function conflictsWithActivityLane(candidateStart, candidateEnd, existingItems, 
   });
 }
 
+function roomKey(item) {
+  return [item.activity_id, item.room_number || 1].join("/");
+}
+
+function findRoomSlot(name, options) {
+  let best;
+  let failure;
+  for (let room = 1; room <= roomCount(name); room++) {
+    try {
+      const slot = findEarliestSlot({ ...options, room });
+      if (!best || slot.start < best.start) best = { ...slot, room };
+      if (slot.start.getTime() === options.minStart.getTime()) break;
+    } catch (error) {
+      if (error.status !== 409) throw error;
+      failure = error;
+    }
+  }
+  if (!best) throw failure;
+  return best;
+}
+
 export function findEarliestSlot({
+  room = 1,
   activityId,
   guestId,
   durationMinutes,
@@ -183,7 +206,8 @@ export function findEarliestSlot({
 
     const blockingItem = sorted.find((item) => {
       const samePerson = sameGuest(item, guestId);
-      const sameLane = Number(item.activity_id) === Number(activityId);
+      const sameLane =
+        Number(item.activity_id) === Number(activityId) && (item.room_number || 1) === room;
       if (!samePerson && !sameLane) return false;
       const range = itemRange(item);
       return samePerson
@@ -219,7 +243,8 @@ function getSlotFitScore({
     .filter(isActiveTimedItem)
     .flatMap((item) => {
       const blocksGuest = sameGuest(item, guestId);
-      const blocksLane = Number(item.activity_id) === Number(activityId);
+      const blocksLane =
+        Number(item.activity_id) === Number(activityId) && (item.room_number || 1) === slot.room;
       if (!blocksGuest && !blocksLane) return [];
       const range = itemRange(item);
       const usableStart = blocksGuest ? addMinutes(range.start, -bufferMinutes) : range.start;
@@ -288,7 +313,7 @@ export function scheduleActivities({
     activitiesToEvaluate.forEach(({ activity, originalIndex }) => {
       try {
         const activityBounds = requireActivityWindow(now, activity, settings);
-        const slot = findEarliestSlot({
+        const slot = findRoomSlot(activity.name, {
           activityId: activity.id,
           guestId,
           durationMinutes: activity.duration_minutes,
@@ -323,6 +348,7 @@ export function scheduleActivities({
     candidates.sort(preserveOrder ? () => 0 : compareAutomaticCandidates);
     const { activity, originalIndex, slot } = candidates[0];
     const item = {
+      room_number: slot.room,
       activity_id: activity.id,
       guest_id: guestId,
       activity_name: activity.name,
@@ -365,7 +391,7 @@ export function canMoveItem({ item, targetStart, existingItems, bufferMinutes = 
   const sameActivityBlocked = conflictsWithActivityLane(
     targetStart,
     targetEnd,
-    relevantItems,
+    relevantItems.filter((other) => roomKey(other) === roomKey(item)),
     item.activity_id
   );
   return !sameGuestBlocked && !sameActivityBlocked;
@@ -377,6 +403,7 @@ export function repairScheduleAfterMove({
   targetStart,
   bufferMinutes = 0,
   settings = {},
+  starting = false,
   now = new Date()
 }) {
   const timedItems = items.filter((item) => Boolean(item.is_timed));
@@ -384,15 +411,16 @@ export function repairScheduleAfterMove({
   const pinned = timedItems.find((item) => Number(item.id) === pinnedId);
   if (!pinned) throw scheduleError("Timed activity not found.");
 
-  const snappedTargetStart = roundToNearestFiveMinutes(targetStart);
+  if (pinned.status === "In Progress") throw scheduleError("This timer is already running.");
+  const snappedTargetStart = starting ? now : roundToNearestFiveMinutes(targetStart);
   const { start: workdayStart, end: workdayEnd } = getWorkdayBounds(snappedTargetStart, settings);
   const pinnedBounds = requireActivityWindow(snappedTargetStart, pinned, settings);
   const checkedInAt = roundUpToFiveMinutes(parseStoredDate(pinned.checked_in_at));
   const earliestStart = maxDate(
     workdayStart,
     pinnedBounds.start,
-    checkedInAt,
-    roundUpToFiveMinutes(now)
+    starting ? parseStoredDate(pinned.checked_in_at) : checkedInAt,
+    starting ? now : roundUpToFiveMinutes(now)
   );
 
   if (snappedTargetStart < earliestStart) {
@@ -414,7 +442,7 @@ export function repairScheduleAfterMove({
     if (Number(item.id) === pinnedId) return false;
     const start = parseStoredDate(item.scheduled_start);
     const end = parseStoredDate(item.scheduled_end);
-    const sameLane = Number(item.activity_id) === Number(pinned.activity_id);
+    const sameLane = roomKey(item) === roomKey(pinned);
     const samePerson = sameGuest(item, pinned.guest_id);
     const laneConflict = sameLane && rangesOverlap(start, end, snappedTargetStart, pinnedEnd);
     const guestConflict =
@@ -425,6 +453,11 @@ export function repairScheduleAfterMove({
         snappedTargetStart,
         pinnedEnd
       );
+    if (item.status === "In Progress") {
+      if (laneConflict || guestConflict || (starting && sameLane))
+        throw scheduleError("This room or guest is busy. Finish the running activity first.");
+      return true;
+    }
     return !laneConflict && !guestConflict && end <= snappedTargetStart;
   });
 
@@ -437,10 +470,7 @@ export function repairScheduleAfterMove({
     .toSorted((a, b) => parseStoredDate(a.scheduled_start) - parseStoredDate(b.scheduled_start))
     .forEach((item) => {
       const end = parseStoredDate(item.scheduled_end);
-      laneEnd.set(
-        Number(item.activity_id),
-        maxDate(laneEnd.get(Number(item.activity_id)) || workdayStart, end)
-      );
+      laneEnd.set(roomKey(item), maxDate(laneEnd.get(roomKey(item)) || workdayStart, end));
       guestEnd.set(
         Number(item.guest_id),
         maxDate(guestEnd.get(Number(item.guest_id)) || workdayStart, end)
@@ -462,7 +492,7 @@ export function repairScheduleAfterMove({
   ordered.forEach((item) => {
     const itemBounds = requireActivityWindow(snappedTargetStart, item, settings);
     const itemCheckIn = roundUpToFiveMinutes(parseStoredDate(item.checked_in_at));
-    const laneAvailable = laneEnd.get(Number(item.activity_id)) || workdayStart;
+    const laneAvailable = laneEnd.get(roomKey(item)) || workdayStart;
     const guestAvailable = guestEnd.has(Number(item.guest_id))
       ? addMinutes(guestEnd.get(Number(item.guest_id)), bufferMinutes)
       : workdayStart;
@@ -470,7 +500,7 @@ export function repairScheduleAfterMove({
       item.desired_start,
       workdayStart,
       itemBounds.start,
-      itemCheckIn,
+      starting && Number(item.id) === pinnedId ? snappedTargetStart : itemCheckIn,
       laneAvailable,
       guestAvailable
     );
@@ -478,7 +508,7 @@ export function repairScheduleAfterMove({
     if (end > minDate(workdayEnd, itemBounds.end)) {
       throw scheduleError("That move would push an activity past its configured end time.");
     }
-    laneEnd.set(Number(item.activity_id), end);
+    laneEnd.set(roomKey(item), end);
     guestEnd.set(Number(item.guest_id), end);
     repaired.set(Number(item.id), {
       ...item,
@@ -550,7 +580,7 @@ export function rebalanceWaitingSchedule({
     const candidates = waiting.map((item) => {
       const itemBounds = requireActivityWindow(now, item, settings);
       const itemCheckIn = roundUpToFiveMinutes(parseStoredDate(item.checked_in_at));
-      const slot = findEarliestSlot({
+      const slot = findRoomSlot(item.activity_name, {
         activityId: item.activity_id,
         guestId: item.guest_id,
         durationMinutes: item.duration_minutes,
@@ -580,6 +610,7 @@ export function rebalanceWaitingSchedule({
     const { item, slot } = candidates[0];
     const rescheduled = {
       ...item,
+      room_number: slot.room,
       scheduled_start: slot.start.toISOString(),
       scheduled_end: slot.end.toISOString()
     };

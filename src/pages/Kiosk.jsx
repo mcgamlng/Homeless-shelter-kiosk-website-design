@@ -541,6 +541,7 @@ export default function Kiosk({ settings: shellSettings = null }) {
     setError("");
     try {
       await api.inspectNameCheckIn({ mode: "auto", ...identity });
+      setActivities(await api.getActivities());
       setStep(STEPS.ACTIVITIES);
     } catch (err) {
       setError(err.message);
@@ -576,7 +577,11 @@ export default function Kiosk({ settings: shellSettings = null }) {
       setStep(STEPS.CONFIRMATION);
     } catch (err) {
       setError(err.message);
-      setActivities(await api.getActivities());
+      const refreshed = await api.getActivities();
+      setActivities(refreshed);
+      setSelectedIds((ids) =>
+        ids.filter((id) => refreshed.some((a) => a.id === id && !a.is_full && !a.is_unavailable))
+      );
     } finally {
       setSubmitting(false);
     }
@@ -832,9 +837,16 @@ export default function Kiosk({ settings: shellSettings = null }) {
 }
 
 function formatAvailabilityWindow(activity, text, language) {
+  if (activity.effective_start === null) return "";
   return text.availableHours
-    .replace("{start}", formatActivityClock(activity.availability_start, language))
-    .replace("{end}", formatActivityClock(activity.availability_end, language));
+    .replace(
+      "{start}",
+      formatActivityClock(activity.effective_start ?? activity.availability_start, language)
+    )
+    .replace(
+      "{end}",
+      formatActivityClock(activity.effective_end ?? activity.availability_end, language)
+    );
 }
 
 function volumeActionFromKey(event) {

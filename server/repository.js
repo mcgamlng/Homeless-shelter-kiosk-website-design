@@ -1001,9 +1001,10 @@ function activityUsageCounts() {
   return counts;
 }
 
-export function getActivities({ includeInactive = false } = {}) {
+export function getActivities({ includeInactive = false, checkSlots = false } = {}) {
   ensureCurrentDashboardDay();
   const usage = activityUsageCounts();
+  const bookings = checkSlots ? getActiveScheduledItems() : [];
   const settings = getSettings();
   const now = new Date();
   const where = includeInactive ? "" : "WHERE active = 1";
@@ -1035,6 +1036,23 @@ export function getActivities({ includeInactive = false } = {}) {
       isActivityDateAvailable(activity, now) &&
       (!availabilityWindowEnabled ||
         (now >= availabilityBounds.start && now < availabilityBounds.end));
+    let noSlot = false;
+    if (checkSlots && isAvailableNow && activity.time_limit_enabled) {
+      try {
+        scheduleActivities({
+          activities: [activity],
+          guestId: -1,
+          existingItems: bookings,
+          bufferMinutes: settings.buffer_minutes,
+          settings,
+          now
+        });
+      } catch (error) {
+        if (error.status !== 409) throw error;
+        noSlot = true;
+      }
+    }
+    const hasWindow = availabilityBounds.start < availabilityBounds.end;
     return {
       ...activity,
       active: Boolean(activity.active),
@@ -1052,8 +1070,10 @@ export function getActivities({ includeInactive = false } = {}) {
       daily_used: dailyUsed,
       daily_remaining: remaining,
       is_full: dailyLimitEnabled && remaining <= 0,
-      is_available_now: isAvailableNow,
-      is_unavailable: !isAvailableNow
+      effective_start: hasWindow ? availabilityBounds.start.toTimeString().slice(0, 5) : null,
+      effective_end: hasWindow ? availabilityBounds.end.toTimeString().slice(0, 5) : null,
+      is_available_now: isAvailableNow && !noSlot,
+      is_unavailable: !isAvailableNow || noSlot
     };
   });
 }
@@ -1309,12 +1329,12 @@ export function rebalanceActiveWaitingSchedule(now = new Date()) {
   const transaction = db.transaction(() => {
     const update = db.prepare(
       `UPDATE scheduled_activity_items
-       SET scheduled_start = ?, scheduled_end = ?, updated_at = CURRENT_TIMESTAMP
+       SET scheduled_start = ?, scheduled_end = ?, room_number = ?, updated_at = CURRENT_TIMESTAMP
        WHERE id = ? AND status = 'Waiting'`
     );
     repairedItems.forEach((item) => {
       if (item.status === "Waiting") {
-        update.run(item.scheduled_start, item.scheduled_end, item.id);
+        update.run(item.scheduled_start, item.scheduled_end, item.room_number, item.id);
       }
     });
   });
@@ -1431,14 +1451,21 @@ export function createCheckIn({ activityIds, language, signIn }) {
     validateDailyLimits(activities);
     validateActivityAvailability(activities, settings);
     const usageBefore = activityUsageCounts();
+    const checkedAt = new Date();
     const checkInInfo = db
       .prepare(
-        `INSERT INTO check_ins (guest_id, sign_in_type, language, status)
-         VALUES (?, ?, ?, 'active')`
+        `INSERT INTO check_ins (guest_id, sign_in_type, language, status, checked_in_at)
+         VALUES (?, ?, ?, 'active', ?)`
       )
-      .run(guestId, guestContext.signInType, language || "en");
+      .run(
+        guestId,
+        guestContext.signInType,
+        language || "en",
+        checkedAt.toISOString().slice(0, 19).replace("T", " ")
+      );
     const checkInId = Number(checkInInfo.lastInsertRowid);
     const timedItems = scheduleActivities({
+      now: checkedAt,
       activities,
       guestId,
       existingItems,
@@ -1454,8 +1481,8 @@ export function createCheckIn({ activityIds, language, signIn }) {
         activity_window_enabled, activity_start_time, activity_end_time,
         scheduled_start, scheduled_end,
         alarm_enabled, alarm_minutes_before, service_spot_status, service_spot_number,
-        status, sort_order)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Waiting', ?)`
+        status, room_number, sort_order)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Waiting', ?, ?)`
     );
     activities.forEach((activity, index) => {
       const timed = timedByActivity.get(Number(activity.id));
@@ -1480,15 +1507,22 @@ export function createCheckIn({ activityIds, language, signIn }) {
         timed?.alarm_minutes_before || activity.alarm_minutes_before || 5,
         spot.status,
         spot.number,
+        timed?.room_number || 1,
         index + 1
       );
       usageBefore.set(Number(activity.id), (usageBefore.get(Number(activity.id)) || 0) + 1);
     });
+    // The initial booking already fits. Preserve it if older waiting items
+    // can no longer be repacked before closing.
+    try {
+      rebalanceActiveWaitingSchedule(checkedAt);
+    } catch (error) {
+      if (error.status !== 409) throw error;
+    }
     return checkInId;
   });
 
   const checkInId = transaction();
-  rebalanceActiveWaitingSchedule();
   return getCheckIn(checkInId);
 }
 
@@ -1672,13 +1706,14 @@ export function updateScheduledItemStatus(id, status) {
       const repairedItems = repairScheduleAfterMove({
         items: getActiveScheduledItems(),
         itemId: id,
-        targetStart: roundUpToFiveMinutes(new Date()),
+        starting: true,
+        targetStart: new Date(),
         bufferMinutes: settings.buffer_minutes,
         settings
       });
       const update = db.prepare(
         `UPDATE scheduled_activity_items
-         SET status = ?, scheduled_start = ?, scheduled_end = ?, updated_at = CURRENT_TIMESTAMP
+         SET status = ?, scheduled_start = ?, scheduled_end = ?, room_number = ?, updated_at = CURRENT_TIMESTAMP
          WHERE id = ?`
       );
       repairedItems.forEach((candidate) => {
@@ -1686,6 +1721,7 @@ export function updateScheduledItemStatus(id, status) {
           Number(candidate.id) === Number(id) ? "In Progress" : candidate.status,
           candidate.scheduled_start,
           candidate.scheduled_end,
+          candidate.room_number,
           candidate.id
         );
       });
@@ -1699,7 +1735,7 @@ export function updateScheduledItemStatus(id, status) {
       });
       const update = db.prepare(
         `UPDATE scheduled_activity_items
-         SET status = ?, scheduled_start = ?, scheduled_end = ?, updated_at = CURRENT_TIMESTAMP
+         SET status = ?, scheduled_start = ?, scheduled_end = ?, room_number = ?, updated_at = CURRENT_TIMESTAMP
          WHERE id = ?`
       );
       repairedItems.forEach((candidate) => {
@@ -1707,6 +1743,7 @@ export function updateScheduledItemStatus(id, status) {
           candidate.status,
           candidate.scheduled_start,
           candidate.scheduled_end,
+          candidate.room_number,
           candidate.id
         );
       });
@@ -1798,6 +1835,9 @@ export function reorderCheckInItems(checkInId, orderedIds) {
      WHERE check_in_id = ? AND is_timed = 1`,
     [checkInId]
   );
+  if (timedItems.some((item) => item.status !== "Waiting")) {
+    throw Object.assign(new Error("Only waiting activities can be reordered."), { status: 409 });
+  }
   const knownIds = new Set(timedItems.map((item) => Number(item.id)));
   if (
     !Array.isArray(orderedIds) ||
@@ -1840,9 +1880,15 @@ export function reorderCheckInItems(checkInId, orderedIds) {
       const scheduled = rescheduled[index];
       db.prepare(
         `UPDATE scheduled_activity_items
-         SET sort_order = ?, scheduled_start = ?, scheduled_end = ?, updated_at = CURRENT_TIMESTAMP
+         SET sort_order = ?, scheduled_start = ?, scheduled_end = ?, room_number = ?, updated_at = CURRENT_TIMESTAMP
          WHERE id = ?`
-      ).run(index + 1, scheduled.scheduled_start, scheduled.scheduled_end, item.id);
+      ).run(
+        index + 1,
+        scheduled.scheduled_start,
+        scheduled.scheduled_end,
+        scheduled.room_number,
+        item.id
+      );
     });
   });
   transaction();

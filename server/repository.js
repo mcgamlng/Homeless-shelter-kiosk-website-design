@@ -1966,22 +1966,15 @@ export function clearCheckIn(id) {
 
 export function resetDailyData({ seedDemo = false } = {}) {
   const transaction = db.transaction(() => {
-    if (seedDemo) {
-      db.prepare("DELETE FROM status_history").run();
-      db.prepare("DELETE FROM scheduled_activity_items").run();
-      db.prepare("DELETE FROM check_ins").run();
-      db.prepare("DELETE FROM guests").run();
-    } else {
-      db.prepare(
-        `UPDATE check_ins
-         SET status = 'cleared', cleared_at = CURRENT_TIMESTAMP
-         WHERE status = 'active'`
-      ).run();
-    }
+    db.prepare(
+      `UPDATE check_ins
+       SET status = 'cleared', cleared_at = CURRENT_TIMESTAMP
+       WHERE status = 'active'`
+    ).run();
     setCurrentDashboardDayStart();
+    if (seedDemo) seedDemoCheckIns();
   });
   transaction();
-  if (seedDemo) seedDemoCheckIns();
   return getDashboardData();
 }
 
@@ -1996,39 +1989,29 @@ export function clearActiveCheckIns() {
 }
 
 export function seedDemoCheckIns() {
-  const activities = getActivities();
-  const byName = new Map(activities.map((activity) => [activity.name, activity.id]));
-  const samples = [
-    {
-      firstName: "Maya",
-      lastName: "Johnson",
-      language: "en",
-      activities: ["Meal / Snacks", "Mail Pickup", "Rest Area"]
-    },
-    {
-      firstName: "Ari",
-      lastName: "Lee",
-      language: "en",
-      activities: ["Shower", "Meal / Snacks", "Phone Charging"]
-    },
-    {
-      firstName: "Samira",
-      lastName: "Ahmed",
-      language: "so",
-      activities: ["Laundry", "Clothing / Fresh Clothes", "Housing Help"]
-    }
-  ];
-  samples.forEach((sample) => {
-    createCheckIn({
-      language: sample.language,
-      activityIds: sample.activities.map((name) => byName.get(name)).filter(Boolean),
-      signIn: {
-        mode: "sign_up",
-        firstName: sample.firstName,
-        lastName: sample.lastName
-      }
+  const activities = getActivities().filter((activity) => activity.active);
+  const preferred =
+    activities.find((activity) => activity.name === "Clothing") ||
+    activities.find(
+      (activity) => !activity.time_limit_enabled && !activity.availability_window_enabled
+    ) ||
+    activities[0];
+  if (!preferred) {
+    throw Object.assign(new Error("Enable an activity before loading demo guests."), {
+      status: 400
     });
-  });
+  }
+  for (const [firstName, language] of [
+    ["Maya", "en"],
+    ["Ari", "en"],
+    ["Samira", "so"]
+  ]) {
+    createCheckIn({
+      language,
+      activityIds: [preferred.id],
+      signIn: { mode: "auto", firstName, lastName: "Demo" }
+    });
+  }
 }
 
 export function getDailyTotals() {

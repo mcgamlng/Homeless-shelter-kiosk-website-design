@@ -57,6 +57,14 @@ test("daily reset clears active names and zeroes live totals", async () => {
     const nextDay = repository.getDashboardData();
     assert.deepEqual(nextDay.totals.activeGuests, ["Maya Johnson"]);
     assert.equal(nextDay.activeCheckIns[0].daily_number, 1);
+    const count = () => database.prepare("SELECT COUNT(*) AS n FROM check_ins").get().n;
+    const previous = count();
+    assert.equal(repository.resetDailyData({ seedDemo: true }).activeCheckIns.length, 3);
+    assert.equal(count(), previous + 3);
+    database.prepare("UPDATE activities SET active=0").run();
+    assert.throws(() => repository.resetDailyData({ seedDemo: true }), /Enable an activity/);
+    assert.equal(repository.getDashboardData().activeCheckIns.length, 3);
+    assert.equal(count(), previous + 3);
   } finally {
     if (database?.open) database.close();
     fs.rmSync(tempDir, { recursive: true, force: true });

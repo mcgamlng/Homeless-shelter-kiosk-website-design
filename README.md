@@ -361,7 +361,7 @@ which top navigation sections each person can open:
 - **Activity customization:** schedule spacing, daily resets, activity/service setup, limits,
   waitlists, and alarms.
 - **IT tools:** phone/network access, read-aloud voice tools, Raspberry Pi update/reboot,
-  the optional weekly auto-update checkbox, and kiosk exit controls.
+  the optional two-week auto-update checkbox, and kiosk exit controls.
 - **User control:** staff PINs and staff access to Dashboard, About, Admin page, Excel
   spreadsheets, Page customization, Activity customization, IT tools, and User control.
 
@@ -400,7 +400,7 @@ the project files, and the local database. If you choose to install Codex CLI on
 a developer tool, not part of the production kiosk startup.
 
 Admin also includes **Kiosk & Raspberry Pi Controls**. Staff can run the GitHub update, turn the
-weekly automatic GitHub updater on or off, reboot the Pi, or try to exit only the Chromium kiosk window.
+automatic GitHub updater (every two weeks) on or off, reboot the Pi, or try to exit only the Chromium kiosk window.
 Rebooting does not delete saved SQLite data, but unsaved form edits are lost and staff phones
 disconnect while the Pi restarts. The Raspberry Pi update also installs a desktop shortcut called
 **Open Listening House Kiosk** so staff can reopen the kiosk without rebooting if Chromium is closed.

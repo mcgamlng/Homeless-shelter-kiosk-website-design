@@ -2,7 +2,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import crypto from "node:crypto";
 import fs from "node:fs";
-import { spawn, spawnSync } from "node:child_process";
+import { promisify } from "node:util";
+import { execFile, spawn, spawnSync } from "node:child_process";
 import dotenv from "dotenv";
 import express from "express";
 import http from "node:http";
@@ -503,45 +504,25 @@ function updateFromGithub() {
   });
 }
 
-function installAutoUpdateTimer() {
-  const installCommand =
-    "chmod +x scripts/raspberry-pi/*.sh && ./scripts/raspberry-pi/install-auto-update.sh";
-  const command = [
-    "sudo -n systemd-run",
-    "--unit=listening-house-install-auto-update",
-    "--collect",
-    `--working-directory=${shellQuote(PROJECT_ROOT)}`,
-    "/bin/bash",
-    "-lc",
-    shellQuote(installCommand)
-  ].join(" ");
-  return runDetachedSystemAction({
-    actionName: "Turn on auto-update",
-    command,
-    message:
-      "Weekly auto-update is turning on. The Raspberry Pi will check GitHub, rebuild, and restart once a week."
-  });
-}
-
-function disableAutoUpdateTimer() {
-  const disableCommand = "systemctl disable --now listening-house-auto-update.timer";
-  const command = [
-    "sudo -n systemd-run",
-    "--unit=listening-house-disable-auto-update",
-    "--collect",
-    "/bin/bash",
-    "-lc",
-    shellQuote(disableCommand)
-  ].join(" ");
-  return runDetachedSystemAction({
-    actionName: "Turn off auto-update",
-    command,
-    message: "Weekly auto-update is turning off. Manual updates will still work."
-  });
-}
-
-function setAutoUpdateTimer(enabled) {
-  return enabled ? installAutoUpdateTimer() : disableAutoUpdateTimer();
+async function setAutoUpdateTimer(enabled) {
+  requireLinuxSystemAction("Auto-update");
+  const args = enabled
+    ? ["bash", "scripts/raspberry-pi/install-auto-update.sh"]
+    : ["systemctl", "disable", "--now", "listening-house-auto-update.timer"];
+  try {
+    await promisify(execFile)("sudo", ["-n", ...args], { cwd: PROJECT_ROOT, timeout: 30000 });
+  } catch (error) {
+    throw Object.assign(new Error("Timer change failed. " + (error.stderr || error.message)), {
+      status: 503
+    });
+  }
+  const status = getAutoUpdateTimerStatus();
+  if (status.active !== enabled || status.enabled !== enabled)
+    throw Error("Timer state could not be confirmed.");
+  return {
+    ok: true,
+    message: enabled ? "Automatic checks enabled every two weeks." : "Automatic checks disabled."
+  };
 }
 
 function getAutoUpdateTimerStatus() {
@@ -559,6 +540,21 @@ function getAutoUpdateTimerStatus() {
     encoding: "utf8",
     timeout: 3000
   });
+  if (active.error || enabled.error || timers.status !== 0)
+    throw Error("Unable to read systemd timer status.");
+  const unit = spawnSync("systemctl", ["cat", "listening-house-auto-update.service"], {
+    encoding: "utf8",
+    timeout: 3000
+  });
+  const current = unit.stdout?.includes("scheduled-check.mjs");
+  const result = spawnSync("systemctl", ["is-failed", "listening-house-auto-update.service"], {
+    encoding: "utf8",
+    timeout: 3000
+  });
+  const history = path.join(PROJECT_ROOT, "data", "auto-update.json");
+  const lastCheck = fs.existsSync(history)
+    ? JSON.parse(fs.readFileSync(history, "utf8")).checked
+    : null;
   const activeText = String(active.stdout || "").trim();
   const enabledText = String(enabled.stdout || "").trim();
   return {
@@ -568,7 +564,12 @@ function getAutoUpdateTimerStatus() {
     enabled: enabled.status === 0 && enabledText === "enabled",
     activeText: activeText || "inactive",
     enabledText: enabledText || "disabled",
-    schedule: "Weekly, Sunday near 3:30 AM, with catch-up if the Raspberry Pi was off",
+    schedule:
+      !current && activeText === "active"
+        ? "Older timer detected. Turn off and back on to install the two-week schedule."
+        : "Every other Sunday near 3:30 AM, with catch-up after downtime.",
+    lastCheck,
+    failed: result.status === 0,
     timerOutput: String(timers.stdout || "").trim()
   };
 }
@@ -1306,13 +1307,13 @@ app.post(
 app.post(
   "/api/admin/system/install-auto-update",
   requireAdminIt,
-  handleRoute((req, res) => {
-    const result = installAutoUpdateTimer();
+  handleRoute(async (req, res) => {
+    const result = await setAutoUpdateTimer(true);
     auditRequest(req, {
       action: "auto_update_installed",
       area: "it",
       subjectType: "system_action",
-      summary: "Raspberry Pi weekly auto-update setup was started.",
+      summary: "Raspberry Pi two-week auto-update setup was completed.",
       details: { ok: result.ok }
     });
     res.json(result);
@@ -1322,16 +1323,16 @@ app.post(
 app.put(
   "/api/admin/system/auto-update",
   requireAdminIt,
-  handleRoute((req, res) => {
+  handleRoute(async (req, res) => {
     const enabled = Boolean(req.body?.enabled);
-    const result = setAutoUpdateTimer(enabled);
+    const result = await setAutoUpdateTimer(enabled);
     auditRequest(req, {
       action: enabled ? "auto_update_enabled" : "auto_update_disabled",
       area: "it",
       subjectType: "system_action",
       summary: enabled
-        ? "Raspberry Pi weekly auto-update was turned on."
-        : "Raspberry Pi weekly auto-update was turned off.",
+        ? "Raspberry Pi two-week auto-update was turned on."
+        : "Raspberry Pi two-week auto-update was turned off.",
       details: { ok: result.ok, enabled }
     });
     res.json(result);

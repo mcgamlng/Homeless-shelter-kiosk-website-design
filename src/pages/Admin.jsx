@@ -308,7 +308,8 @@ function normalizePermissionToggle(permissions, permission, checked) {
 const piMaintenanceCommands = {
   update: "cd ~/listening-house-project && ./scripts/raspberry-pi/update-from-github.sh",
   exitKiosk: "pkill -f '(^|/)(chromium|chromium-browser).*--kiosk.*(:3000/kiosk|/kiosk)'",
-  autoUpdate: "cd ~/listening-house-project && sudo ./scripts/raspberry-pi/install-auto-update.sh",
+  autoUpdate:
+    'cd "$(systemctl show listening-house.service -p WorkingDirectory --value)" && sudo bash scripts/raspberry-pi/install-auto-update.sh',
   disableAutoUpdate: "sudo systemctl disable --now listening-house-auto-update.timer",
   reboot: "sudo reboot"
 };
@@ -916,7 +917,7 @@ export default function Admin({ section = "activities" }) {
     try {
       const result = await api.setAutoUpdate(currentAdminToken(), enabled);
       setSystemControlMessage(
-        result.message || (enabled ? "Weekly auto-update is turning on." : "Auto-update is off.")
+        result.message || (enabled ? "Automatic updates enabled." : "Auto-update is off.")
       );
       window.setTimeout(() => refreshAutoUpdateStatus(currentAdminToken()), 1500);
     } catch (err) {
@@ -1221,7 +1222,7 @@ export default function Admin({ section = "activities" }) {
 
   async function resetDay(seedDemo) {
     const copy = seedDemo
-      ? "Reset daily data and load three demo guest names?"
+      ? "Clear active check-ins and add three demo guests? History is kept. Demo records will appear in reports."
       : "Start a new day and clear all active guest check-ins from the dashboard?";
     if (!window.confirm(copy)) return;
     setMessage("");
@@ -1794,13 +1795,22 @@ export default function Admin({ section = "activities" }) {
                   <strong>Automatic Raspberry Pi updates</strong>
                   <p>
                     Optional background update. When turned on, the Raspberry Pi checks GitHub,
-                    rebuilds the app, and restarts the server once a week.
+                    every two weeks and rebuilds and restarts the server when an update is needed.
                   </p>
                   <span className={`system-status-pill ${autoUpdateStatus?.active ? "is-on" : ""}`}>
-                    {autoUpdateStatus?.active ? "On" : "Off"}
+                    {!autoUpdateStatus ? "Unverified" : autoUpdateStatus.active ? "On" : "Off"}
                     {autoUpdateStatus?.enabled ? " and enabled" : ""}
                   </span>
                   <small>
+                    {autoUpdateStatus?.failed && (
+                      <strong>Last update failed. Check the service logs. </strong>
+                    )}
+                    {autoUpdateStatus?.lastCheck && (
+                      <>
+                        Last successful check{" "}
+                        {new Date(autoUpdateStatus.lastCheck).toLocaleString()}.{" "}
+                      </>
+                    )}
                     {autoUpdateStatus?.schedule ||
                       autoUpdateStatusMessage ||
                       "Press Refresh status to check the Raspberry Pi timer."}
@@ -1814,7 +1824,7 @@ export default function Admin({ section = "activities" }) {
                       disabled={!signedIn || autoUpdateSaving || Boolean(runningSystemAction)}
                       onChange={(event) => toggleAutoUpdate(event.target.checked)}
                     />
-                    <span>{autoUpdateSaving ? "Saving..." : "Update every week"}</span>
+                    <span>{autoUpdateSaving ? "Saving..." : "Update every two weeks"}</span>
                   </label>
                   <button
                     className="secondary-button compact-button"

@@ -24,7 +24,11 @@ if ! command -v sudo >/dev/null 2>&1; then
   exit 1
 fi
 
-chmod +x "$PROJECT_DIR/scripts/raspberry-pi/update-from-github.sh"
+sudo -H -u "$APP_USER" sudo -n true || {
+  echo "Unattended updates require noninteractive sudo for the service user."
+  exit 1
+}
+NODE_BIN="$(command -v node)"
 
 sudo tee /etc/systemd/system/listening-house-auto-update.service >/dev/null <<SERVICE
 [Unit]
@@ -35,13 +39,15 @@ After=network-online.target
 [Service]
 Type=oneshot
 WorkingDirectory=$PROJECT_DIR
-Environment=SKIP_APT=1
-ExecStart=$(command -v sudo) -H -u $APP_USER $PROJECT_DIR/scripts/raspberry-pi/update-from-github.sh
+User=$APP_USER
+Environment=GIT_TERMINAL_PROMPT=0
+TimeoutStartSec=30min
+ExecStart="$NODE_BIN" scripts/raspberry-pi/scheduled-check.mjs
 SERVICE
 
 sudo tee /etc/systemd/system/listening-house-auto-update.timer >/dev/null <<TIMER
 [Unit]
-Description=Run Listening House GitHub update weekly
+Description=Check whether the two-week Listening House update is due
 
 [Timer]
 OnCalendar=Sun *-*-* 03:30:00
@@ -54,9 +60,11 @@ WantedBy=timers.target
 TIMER
 
 sudo systemctl daemon-reload
-sudo systemctl enable --now listening-house-auto-update.timer
+sudo systemctl enable listening-house-auto-update.timer
+sudo systemctl restart listening-house-auto-update.timer
+sudo systemctl is-active --quiet listening-house-auto-update.timer
 
 echo "Installed Listening House automatic updater."
-echo "It will run weekly on Sunday around 3:30 AM, with a small random delay."
+echo "It will check GitHub every other Sunday around 3:30 AM, with a small random delay."
 echo "If the Raspberry Pi is off at that time, systemd will catch up on the next boot."
 echo "Check it with: systemctl list-timers listening-house-auto-update.timer"

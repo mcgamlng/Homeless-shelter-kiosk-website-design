@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
-import { Clock, Monitor, Radio } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Clock, Radio } from "lucide-react";
 import { api } from "../api.js";
 import { createTvSocket } from "../socket.js";
 
@@ -65,27 +65,43 @@ export default function TvDisplay() {
     return () => window.clearInterval(timer);
   }, []);
 
-  const readyItems = useMemo(
-    () => (tvData?.upcoming || []).filter((item) => item.state === "ready"),
-    [tvData]
-  );
-  const hasUpcoming = Boolean(tvData?.upcoming?.length);
+  const [page, setPage] = useState(0);
+  const [layout, setLayout] = useState(tvLayout);
+  const items = tvData?.upcoming || [];
+  const size = layout.rows * layout.columns;
+  const pages = Math.max(1, Math.ceil(items.length / size));
+  const current = page % pages;
+  const offset = current * size;
+
+  useEffect(() => {
+    const resize = () => setLayout(tvLayout());
+    window.addEventListener("resize", resize);
+    return () => window.removeEventListener("resize", resize);
+  }, []);
+
+  const rotating = pages > 1;
+  useEffect(() => {
+    if (!rotating) {
+      setPage(0);
+      return;
+    }
+    const timer = window.setInterval(() => {
+      setPage((previous) => previous + 1);
+      setNow(new Date());
+    }, 10000);
+    return () => window.clearInterval(timer);
+  }, [rotating]);
 
   return (
-    <section className="tv-page" aria-live="polite">
+    <section className="tv-page tv-board" aria-live="polite">
       <header className="tv-hero">
-        <div>
-          <span className="tv-eyebrow">
-            <Monitor size={24} />
-            TV Section
-          </span>
-          <h1>Listening House service screen</h1>
-          <p>Guests appear here shortly before it is time for staff to call them.</p>
-        </div>
+        <h1>Listening House</h1>
+        <strong className="tv-pager">
+          {items.length ? `Page ${current + 1} of ${pages}` : "Service times"}
+        </strong>
         <div className="tv-clock">
           <Clock size={26} />
           <strong>{timeFormatter.format(now)}</strong>
-          <span>Live</span>
         </div>
       </header>
 
@@ -96,22 +112,7 @@ export default function TvDisplay() {
         </div>
       ) : null}
 
-      {readyItems.length > 0 ? (
-        <section className="tv-ready-strip">
-          <h2>Ready now</h2>
-          <div className="tv-ready-list">
-            {readyItems.map((item) => (
-              <TvGuestCard
-                key={`${item.daily_number}-${item.activity_name}-${item.scheduled_start}-ready`}
-                item={item}
-                now={now}
-              />
-            ))}
-          </div>
-        </section>
-      ) : null}
-
-      {!message && !hasUpcoming ? (
+      {!message && !items.length ? (
         <section className="tv-empty">
           <h2>No one is ready yet</h2>
           <p>
@@ -120,30 +121,32 @@ export default function TvDisplay() {
         </section>
       ) : null}
 
-      <div className="tv-section-grid">
-        {(tvData?.activity_sections || []).map((section) => (
-          <article className="tv-activity-section" key={section.activity_name}>
-            <h2>{section.activity_name}</h2>
-            {section.items.length === 0 ? (
-              <p className="tv-section-empty">
-                No one waiting in the next {tvData.lead_minutes} minutes.
-              </p>
-            ) : (
-              <div className="tv-activity-list">
-                {section.items.map((item) => (
-                  <TvGuestCard
-                    key={`${item.daily_number}-${item.activity_name}-${item.scheduled_start}`}
-                    item={item}
-                    now={now}
-                  />
-                ))}
-              </div>
-            )}
-          </article>
-        ))}
-      </div>
+      {!message && items.length > 0 && (
+        <div
+          className="tv-calls"
+          style={{
+            gridTemplateColumns: `repeat(${layout.columns}, minmax(0, 1fr))`,
+            gridTemplateRows: `repeat(${layout.rows}, minmax(0, 1fr))`
+          }}
+        >
+          {items.slice(offset, offset + size).map((item) => (
+            <TvGuestCard
+              key={`${item.daily_number}-${item.activity_name}-${item.scheduled_start}`}
+              item={item}
+              now={now}
+            />
+          ))}
+        </div>
+      )}
     </section>
   );
+}
+
+function tvLayout() {
+  return {
+    columns: window.innerWidth >= 1060 ? 2 : 1,
+    rows: Math.max(1, Math.min(6, Math.floor((window.innerHeight - 100) / 120)))
+  };
 }
 
 function TvGuestCard({ item, now }) {

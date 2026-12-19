@@ -7433,3 +7433,103 @@ main.tv-main {
   margin: 0 !important;
   font-size: clamp(0.82rem, 1.5vw, 0.98rem) !important;
 }
+
+/* Keep lobby calls readable across the room, regardless of queue length. */
+.tv-page.tv-board {
+  grid-template-rows: auto minmax(0, 1fr);
+  padding: 1vw;
+  gap: 1.5vh;
+}
+.tv-board .tv-hero {
+  grid-template-columns: 1fr auto auto;
+  padding: 1.4vh max(64px, 5vw) 1.4vh 2vw;
+}
+.tv-board .tv-hero h1 {
+  font-size: clamp(24px, 3vw, 60px);
+  margin: 0;
+}
+.tv-board .tv-clock {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0;
+  border: none;
+  background: none;
+}
+.tv-board .tv-clock strong,
+.tv-pager {
+  font-size: clamp(18px, 2vw, 44px);
+}
+.tv-pager {
+  color: var(--lh-aqua-light);
+  white-space: nowrap;
+}
+.tv-calls {
+  display: grid;
+  gap: 1.5vh 1vw;
+  min-height: 0;
+}
+.tv-board .tv-guest-card {
+  padding: 0 1vw;
+  gap: 1vw;
+  border-left-width: 0.55vw;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+.tv-board .tv-guest-number {
+  width: auto;
+  min-width: 5.4vw;
+  height: 5.4vw;
+  padding: 0 0.45vw;
+  font-size: 2.35vw;
+}
+.tv-board .tv-guest-main strong {
+  font-size: 2.35vw;
+}
+.tv-board .tv-guest-main span,
+.tv-board .tv-guest-time strong {
+  font-size: 1.65vw;
+}
+.tv-board .tv-guest-time span {
+  font-size: 1.27vw;
+}
+.tv-board .tv-guest-main > * {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tv-board .tv-guest-time {
+  grid-column: auto;
+  justify-items: end;
+  text-align: right;
+}
+@media (max-width: 1059px) {
+  .tv-board .tv-hero {
+    padding: 48px 12px 8px;
+    gap: 8px;
+  }
+  .tv-board .tv-clock svg {
+    display: none;
+  }
+  .tv-board .tv-hero h1 {
+    font-size: 4vw;
+  }
+  .tv-board .tv-clock strong,
+  .tv-pager {
+    font-size: 3.4vw;
+  }
+  .tv-board .tv-guest-number {
+    min-width: 10vw;
+    height: 10vw;
+    font-size: 4vw;
+  }
+  .tv-board .tv-guest-main strong {
+    font-size: 4.6vw;
+  }
+  .tv-board .tv-guest-main span,
+  .tv-board .tv-guest-time strong {
+    font-size: 3.4vw;
+  }
+  .tv-board .tv-guest-time span {
+    font-size: 2.6vw;
+  }
+}

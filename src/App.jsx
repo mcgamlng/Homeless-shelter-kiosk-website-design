@@ -79,6 +79,7 @@ function AppShell() {
 
   useEffect(() => {
     setStaffMenuOpen(false);
+    window.scrollTo(0, 0);
   }, [location.pathname]);
 
   useEffect(() => {

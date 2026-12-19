@@ -1297,16 +1297,18 @@ export default function Admin({ section = "activities" }) {
         </div>
       ) : null}
 
-      {message ? <p className="notice-message">{message}</p> : null}
-
-      {activeSection === "activities" ? (
-        <AdminSectionIntro
-          id="admin-section-activities"
-          title="Activity customization"
-          description="Set the working day, reset active check-ins, and customize the service/activity list."
-          allowed={canUseActiveSection}
-        />
+      {message ? (
+        <p role="status" className="notice-message">
+          {message}
+        </p>
       ) : null}
+      {signedIn && canUseActiveSection && (
+        <StaffShortcuts
+          section={activeSection}
+          activities={data.activities}
+          reportReady={Boolean(analytics) && !analyticsLoading}
+        />
+      )}
 
       {activeSection === "activities" && (canUseActivities || !signedIn) ? (
         <div className="admin-layout">
@@ -1319,9 +1321,19 @@ export default function Admin({ section = "activities" }) {
               <strong>{data.totals.completedActivities}</strong>
               <span>Skipped activities</span>
               <strong>{data.totals.skippedActivities}</strong>
-              <span>Current active guests</span>
-              <strong>{data.totals.activeGuests.join(", ") || "None"}</strong>
+              <span>Active guests</span>
+              <strong>{data.totals.activeGuests.length}</strong>
             </div>
+            {data.totals.activeGuests.length > 0 && (
+              <details className="active-guest-names">
+                <summary>View active guest names</summary>
+                <ul tabIndex={0} aria-label="Active guest names">
+                  {data.totals.activeGuests.map((name, index) => (
+                    <li key={index}>{name}</li>
+                  ))}
+                </ul>
+              </details>
+            )}
             <h3>Most requested</h3>
             <div className="request-list">
               {mostRequested.length === 0 ? <span>No activity requests yet.</span> : null}
@@ -1333,7 +1345,7 @@ export default function Admin({ section = "activities" }) {
             </div>
           </div>
 
-          <div className="card-panel">
+          <div id="workday" className="card-panel">
             <h2>Schedule settings</h2>
             <p className="schedule-settings-note">
               Current workday: <strong>{formatWorkdayRange(data.settings)}</strong>. The kiosk only
@@ -1387,7 +1399,7 @@ export default function Admin({ section = "activities" }) {
                 type="button"
               >
                 <RotateCcw size={18} />
-                Reset demo data
+                Load demo guests
               </button>
               <button
                 className="danger-button"
@@ -1412,18 +1424,13 @@ export default function Admin({ section = "activities" }) {
         <RestrictedAdminSection title="Activity customization" />
       ) : null}
 
-      {activeSection === "it" ? (
-        <AdminSectionIntro
-          id="admin-section-it"
-          title="IT tools"
-          description="Set phone access, check read-aloud voice status, and control Raspberry Pi kiosk actions."
-          allowed={canUseActiveSection}
-        />
-      ) : null}
-
       {activeSection === "it" && (canUseIt || !signedIn) ? (
         <>
-          <form className="card-panel network-settings-panel" onSubmit={saveNetworkSettings}>
+          <form
+            id="network"
+            className="card-panel network-settings-panel"
+            onSubmit={saveNetworkSettings}
+          >
             <div className="analytics-heading">
               <div>
                 <h2>
@@ -1590,7 +1597,7 @@ export default function Admin({ section = "activities" }) {
             {networkStatus ? <p className="network-status">{networkStatus}</p> : null}
           </form>
 
-          <section className="card-panel speech-status-panel">
+          <section id="speech" className="card-panel speech-status-panel">
             <div className="analytics-heading">
               <div>
                 <h2>
@@ -1719,7 +1726,7 @@ export default function Admin({ section = "activities" }) {
             {speechPreloadMessage ? <p className="network-status">{speechPreloadMessage}</p> : null}
           </section>
 
-          <section className="card-panel system-controls-panel">
+          <section id="pi-controls" className="card-panel system-controls-panel">
             <div className="analytics-heading">
               <div>
                 <h2>
@@ -1789,7 +1796,7 @@ export default function Admin({ section = "activities" }) {
                 </button>
               </div>
 
-              <div className="system-control-card">
+              <div id="pi-updates" className="system-control-card">
                 <RefreshCw size={26} />
                 <div>
                   <strong>Automatic Raspberry Pi updates</strong>
@@ -1844,15 +1851,6 @@ export default function Admin({ section = "activities" }) {
         <RestrictedAdminSection title="IT tools" />
       ) : null}
 
-      {activeSection === "customization" ? (
-        <AdminSectionIntro
-          id="admin-section-customization"
-          title="Page customization"
-          description="Change kiosk wording, colors, live preview, and the About-page inventor contacts."
-          allowed={canUseActiveSection}
-        />
-      ) : null}
-
       {activeSection === "customization" && (canUseCustomization || !signedIn) ? (
         <form className="card-panel kiosk-customization-panel" onSubmit={saveKioskCustomization}>
           <div className="analytics-heading">
@@ -1866,7 +1864,7 @@ export default function Admin({ section = "activities" }) {
                 or community site.
               </p>
             </div>
-            <div className="customization-actions">
+            <div id="save-design" className="customization-actions">
               <button
                 className="secondary-button compact-button"
                 type="button"
@@ -1935,7 +1933,7 @@ export default function Admin({ section = "activities" }) {
             </div>
 
             <div className="customization-side">
-              <section className="customization-step-section">
+              <section id="colors" className="customization-step-section">
                 <div className="customization-section-heading">
                   <CustomizationIllustration type="colors" />
                   <div>
@@ -1983,18 +1981,9 @@ export default function Admin({ section = "activities" }) {
         <RestrictedAdminSection title="Page customization" />
       ) : null}
 
-      {activeSection === "admin" ? (
-        <AdminSectionIntro
-          id="admin-section-owner"
-          title="Admin"
-          description="Protected controls for changing the Admin PIN, deleting collected spreadsheet data, and reviewing staff activity."
-          allowed={canUseOwnerAdmin}
-        />
-      ) : null}
-
       {activeSection === "admin" && (canUseOwnerAdmin || !signedIn) ? (
         <>
-          <div className="card-panel admin-security-panel">
+          <div id="security" className="card-panel admin-security-panel">
             <div className="analytics-heading">
               <div>
                 <h2>
@@ -2104,7 +2093,11 @@ export default function Admin({ section = "activities" }) {
             </div>
           </section>
 
-          <form className="card-panel data-deletion-panel" onSubmit={saveDataDeletionSettings}>
+          <form
+            id="retention"
+            className="card-panel data-deletion-panel"
+            onSubmit={saveDataDeletionSettings}
+          >
             <div className="analytics-heading">
               <div>
                 <h2>
@@ -2277,18 +2270,9 @@ export default function Admin({ section = "activities" }) {
         <RestrictedAdminSection title="Admin" />
       ) : null}
 
-      {activeSection === "excel" ? (
-        <AdminSectionIntro
-          id="admin-section-excel"
-          title="Excel spreadsheets"
-          description="Review analytics and download spreadsheets for a day, week, month, or year."
-          allowed={canUseActiveSection}
-        />
-      ) : null}
-
       {activeSection === "excel" && (canUseExcel || !signedIn) ? (
         <>
-          <div className="card-panel analytics-panel">
+          <div id="export" className="card-panel analytics-panel">
             <div className="analytics-heading">
               <div>
                 <h2>
@@ -2380,7 +2364,7 @@ export default function Admin({ section = "activities" }) {
                   />
                 </div>
 
-                <section className="analytics-duration-panel">
+                <section id="usage" className="analytics-duration-panel">
                   <div className="analytics-section-title">
                     <div>
                       <h3>Activity usage and time</h3>
@@ -2458,7 +2442,9 @@ export default function Admin({ section = "activities" }) {
                     </tbody>
                   </table>
                 </div>
-                <h3 className="analytics-subheading">People in this report</h3>
+                <h3 id="people" className="analytics-subheading">
+                  People in this report
+                </h3>
                 <div className="analytics-table-wrap">
                   <table className="analytics-table">
                     <thead>
@@ -2511,7 +2497,7 @@ export default function Admin({ section = "activities" }) {
             </div>
           </div>
 
-          <form className="staff-user-form" onSubmit={addStaffUser}>
+          <form id="add-staff" className="staff-user-form" onSubmit={addStaffUser}>
             <label>
               Staff name
               <input
@@ -2559,7 +2545,7 @@ export default function Admin({ section = "activities" }) {
             </button>
           </form>
 
-          <div className="staff-user-list">
+          <div id="staff-list" className="staff-user-list">
             {staffUsers.length === 0 ? (
               <p>No staff users yet. The owner Admin PIN still has full access.</p>
             ) : (
@@ -2621,7 +2607,7 @@ export default function Admin({ section = "activities" }) {
       ) : null}
 
       {activeSection === "activities" && (canUseActivities || !signedIn) ? (
-        <div className="card-panel activity-admin">
+        <div id="add-service" className="card-panel activity-admin">
           <h2>Activities</h2>
           <p>
             Add a service, then independently choose calendar time, a daily quantity limit, a
@@ -2717,7 +2703,13 @@ function ActivityRow({ activity, disabled, onSave, onDelete }) {
   useEffect(() => setDraft(activity), [activity]);
 
   return (
-    <div className="activity-config-card">
+    <div id={"service-" + activity.id} className="activity-config-card">
+      <div className="service-jump-heading">
+        <strong>{activity.name}</strong>
+        <button type="button" onClick={() => goToPanel("staff-shortcuts")}>
+          Back to shortcuts
+        </button>
+      </div>
       <div className="activity-config-heading">
         <label className="toggle-field">
           <input
@@ -3447,16 +3439,78 @@ function PermissionGroup({
   );
 }
 
-function AdminSectionIntro({ id, title, description, allowed }) {
+function goToPanel(id) {
+  const panel = document.getElementById(id);
+  if (!panel) return;
+  panel.tabIndex = -1;
+  panel.focus({ preventScroll: true });
+  const header = document.querySelector(".topbar");
+  const offset = Math.max(0, header?.getBoundingClientRect().bottom || 0);
+  window.scrollBy({ top: panel.getBoundingClientRect().top - offset - 12, behavior: "instant" });
+}
+
+function StaffShortcuts({ section, activities, reportReady }) {
+  const links = {
+    activities: [
+      ["workday", "Hours & resets"],
+      ["add-service", "Add activity"]
+    ],
+    it: [
+      ["network", "Network"],
+      ["speech", "Read aloud"],
+      ["pi-controls", "Pi controls"],
+      ["pi-updates", "Automatic updates"]
+    ],
+    customization: [
+      ["customize-name", "Wording"],
+      ["colors", "Colors"],
+      ["preview", "Preview"],
+      ["save-design", "Save options"]
+    ],
+    admin: [
+      ["security", "PIN"],
+      ["retention", "Data retention"],
+      ["staff-activity-log", "Staff activity"]
+    ],
+    excel: reportReady
+      ? [
+          ["export", "Export"],
+          ["usage", "Activity usage"],
+          ["people", "People"]
+        ]
+      : [],
+    users: [
+      ["add-staff", "Add staff"],
+      ["staff-list", "Staff accounts"]
+    ]
+  }[section];
+  if (!links.length) return null;
   return (
-    <section className={`admin-section-intro ${allowed ? "" : "is-restricted"}`} id={id}>
-      <div>
-        <span>Admin section</span>
-        <h2>{title}</h2>
-        <p>{description}</p>
-      </div>
-      {!allowed ? <strong>Restricted for this staff PIN</strong> : null}
-    </section>
+    <nav id="staff-shortcuts" className="staff-shortcuts" aria-label="On this page">
+      <strong>Jump to</strong>
+      {section === "activities" && activities.length > 0 && (
+        <select
+          aria-label="Edit an existing activity"
+          value=""
+          onChange={(e) => goToPanel("service-" + e.target.value)}
+        >
+          <option disabled value="">
+            Edit an activity
+          </option>
+          {activities.map((item) => (
+            <option key={item.id} value={item.id}>
+              {item.name}
+              {item.active ? "" : " (inactive)"}
+            </option>
+          ))}
+        </select>
+      )}
+      {links.map(([id, label]) => (
+        <button type="button" key={id} onClick={() => goToPanel(id)}>
+          {label}
+        </button>
+      ))}
+    </nav>
   );
 }
 
@@ -3487,7 +3541,7 @@ function KioskCustomizationPreview({ customizationDraft, kioskPreviewStyle }) {
   }
 
   return (
-    <div className="kiosk-customization-preview" style={kioskPreviewStyle}>
+    <div id="preview" className="kiosk-customization-preview" style={kioskPreviewStyle}>
       <div className="preview-heading">
         <CustomizationIllustration type="preview" />
         <div>

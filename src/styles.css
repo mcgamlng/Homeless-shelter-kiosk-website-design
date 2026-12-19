@@ -2391,42 +2391,68 @@ main.tv-main {
   margin-bottom: 18px;
 }
 
-.admin-section-intro {
-  display: flex;
-  justify-content: space-between;
-  gap: 16px;
-  align-items: center;
-  margin: 22px 0 14px;
-  padding: 16px 18px;
-  background: var(--lh-navy);
-  color: var(--lh-warm-white);
-  border-left: 10px solid var(--lh-purple);
+.active-guest-names summary {
+  padding: 12px 0;
+  cursor: pointer;
+  color: var(--lh-navy);
+  font-weight: 750;
 }
 
-.admin-section-intro span {
-  display: block;
-  color: var(--lh-aqua-light);
-  font-weight: 950;
-  text-transform: uppercase;
-  font-size: 0.78rem;
-}
-
-.admin-section-intro h2,
-.admin-section-intro p {
+.active-guest-names ul {
+  max-height: min(32vh, 280px);
+  overflow: auto;
+  overflow-wrap: anywhere;
   margin: 0;
+  padding: 0 0 0 24px;
+  line-height: 1.65;
 }
 
-.admin-section-intro h2 {
-  color: var(--lh-warm-white);
+.staff-shortcuts,
+.service-jump-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  color: var(--lh-navy);
+  overflow-wrap: anywhere;
 }
 
-.admin-section-intro p {
-  color: var(--lh-aqua-light);
-  line-height: 1.45;
+.staff-shortcuts {
+  margin: 18px 0;
+  padding: 12px 16px;
+  background: var(--lh-navy);
+  color: white;
 }
 
-.admin-section-intro.is-restricted {
-  background: var(--lh-muted-brown);
+.staff-shortcuts button,
+.staff-shortcuts select,
+.service-jump-heading button {
+  min-height: 44px;
+  max-width: 100%;
+  min-width: 0;
+  padding: 8px 14px;
+  background: white;
+  color: var(--lh-navy);
+  border: 2px solid var(--lh-aqua-light);
+  border-radius: 8px;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 750;
+}
+
+.staff-shortcuts button:hover,
+.service-jump-heading button:hover {
+  background: var(--lh-aqua-light);
+}
+
+.service-jump-heading {
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
+.admin-page [tabindex="-1"]:focus {
+  outline: 3px solid var(--lh-purple);
+  outline-offset: 3px;
 }
 
 .restricted-admin-section {

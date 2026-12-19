@@ -189,6 +189,7 @@ function createNewActivityDraft() {
     yearly_window_enabled: false,
     yearly_start: "01-01",
     yearly_end: "12-31",
+    capacity: null,
     daily_limit_enabled: false,
     daily_limit: 10,
     waitlist_enabled: false,
@@ -2994,6 +2995,34 @@ function ActivityOptionFields({ draft, disabled, onChange }) {
         ) : (
           <p>Available every day of the week.</p>
         )}
+      </section>
+
+      <section>
+        <label>
+          People at once
+          <input
+            type="number"
+            min="1"
+            max="100"
+            step="1"
+            value={draft.capacity ?? ""}
+            placeholder={draft.time_limit_enabled ? "1" : "Unlimited"}
+            disabled={disabled}
+            onChange={(event) =>
+              update("capacity", event.target.value === "" ? null : Number(event.target.value))
+            }
+          />
+        </label>
+        <p>
+          Enter 4 for four showers or 5 for five beds. Each spot becomes available again when staff
+          finish or skip a guest.
+        </p>
+        <p>
+          {draft.time_limit_enabled
+            ? "Each spot has its own timer. Leave blank for one spot."
+            : "Guests can join the queue while all spots are busy. Leave blank for unlimited use."}{" "}
+          Daily limits and waitlists are separate.
+        </p>
       </section>
 
       <section>

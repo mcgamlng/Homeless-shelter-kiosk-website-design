@@ -1,4 +1,3 @@
-import { roomCount } from "../shared/showerRooms.js";
 const ACTIVE_ITEM_STATUSES = new Set(["Waiting", "In Progress"]);
 const FINAL_ITEM_STATUSES = new Set(["Completed", "Skipped"]);
 const DEFAULT_WORKDAY_START = "08:00";
@@ -166,10 +165,10 @@ function roomKey(item) {
   return [item.activity_id, item.room_number || 1].join("/");
 }
 
-function findRoomSlot(name, options) {
+function findRoomSlot(capacity, options) {
   let best;
   let failure;
-  for (let room = 1; room <= roomCount(name); room++) {
+  for (let room = 1; room <= (capacity || 1); room++) {
     try {
       const slot = findEarliestSlot({ ...options, room });
       if (!best || slot.start < best.start) best = { ...slot, room };
@@ -313,7 +312,7 @@ export function scheduleActivities({
     activitiesToEvaluate.forEach(({ activity, originalIndex }) => {
       try {
         const activityBounds = requireActivityWindow(now, activity, settings);
-        const slot = findRoomSlot(activity.name, {
+        const slot = findRoomSlot(activity.capacity, {
           activityId: activity.id,
           guestId,
           durationMinutes: activity.duration_minutes,
@@ -580,7 +579,7 @@ export function rebalanceWaitingSchedule({
     const candidates = waiting.map((item) => {
       const itemBounds = requireActivityWindow(now, item, settings);
       const itemCheckIn = roundUpToFiveMinutes(parseStoredDate(item.checked_in_at));
-      const slot = findRoomSlot(item.activity_name, {
+      const slot = findRoomSlot(item.capacity, {
         activityId: item.activity_id,
         guestId: item.guest_id,
         durationMinutes: item.duration_minutes,

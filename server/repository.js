@@ -856,6 +856,14 @@ function normalizeActivityPayload(payload, current = {}) {
   const yearlyStart = normalizeMonthDay(payload.yearly_start ?? current.yearly_start, "01-01");
   const yearlyEnd = normalizeMonthDay(payload.yearly_end ?? current.yearly_end, "12-31");
 
+  const rawCapacity = payload.capacity === undefined ? current.capacity : payload.capacity;
+  const capacity =
+    rawCapacity == null || rawCapacity === "" ? (timeLimitEnabled ? 1 : null) : Number(rawCapacity);
+  if (capacity !== null && (!Number.isInteger(capacity) || capacity < 1 || capacity > 100)) {
+    throw Object.assign(new Error("People at once must be a whole number from 1 to 100."), {
+      status: 400
+    });
+  }
   return {
     name,
     name_es: normalizeActivityTranslation(
@@ -880,6 +888,7 @@ function normalizeActivityPayload(payload, current = {}) {
       nameChanged
     ),
     durationMinutes,
+    capacity,
     timeLimitEnabled,
     availabilityWindowEnabled,
     availabilityStart,
@@ -1009,7 +1018,7 @@ export function getActivities({ includeInactive = false, checkSlots = false } = 
   const now = new Date();
   const where = includeInactive ? "" : "WHERE active = 1";
   return rows(
-    `SELECT id, name, name_es, name_hmn, name_so,
+    `SELECT id, capacity, name, name_es, name_hmn, name_so,
             duration_minutes, time_limit_enabled, availability_window_enabled,
             availability_start, availability_end,
             weekly_window_enabled, weekly_days,
@@ -1091,7 +1100,7 @@ export function createActivity(payload) {
   const info = db
     .prepare(
       `INSERT INTO activities
-       (name, name_es, name_hmn, name_so,
+       (capacity, name, name_es, name_hmn, name_so,
         duration_minutes, time_limit_enabled, availability_window_enabled,
         availability_start, availability_end,
         weekly_window_enabled, weekly_days,
@@ -1099,9 +1108,10 @@ export function createActivity(payload) {
         yearly_window_enabled, yearly_start, yearly_end,
         daily_limit_enabled, daily_limit, waitlist_enabled, confirmed_spots, waitlist_spots,
         alarm_enabled, alarm_minutes_before, icon, active, sort_order)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     )
     .run(
+      activity.capacity,
       activity.name,
       activity.name_es,
       activity.name_hmn,
@@ -1193,7 +1203,22 @@ function syncActiveWaitingItemsWithActivity(activity) {
   return candidates.length;
 }
 
+function runningForActivity(id) {
+  const { dashboardDayStart, checkInIdFloor } = getCurrentDashboardDayContext();
+  return rows(
+    `SELECT sai.room_number, sai.check_in_id, ci.checked_in_at FROM scheduled_activity_items sai
+    JOIN check_ins ci ON ci.id=sai.check_in_id
+    WHERE sai.activity_id=? AND sai.status='In Progress' AND ci.status='active'`,
+    [id]
+  ).filter((row) => isInCurrentDashboardDay(row, dashboardDayStart, checkInIdFloor));
+}
+
 export function updateActivity(id, payload) {
+  ensureCurrentDashboardDay();
+  return db.transaction(() => saveActivity(id, payload))();
+}
+
+function saveActivity(id, payload) {
   const current = one("SELECT * FROM activities WHERE id = ?", [id]);
   if (!current) {
     const error = new Error("Activity not found.");
@@ -1206,9 +1231,21 @@ export function updateActivity(id, payload) {
     error.status = 400;
     throw error;
   }
+  const capacityChanged = activity.capacity !== current.capacity;
+  if (capacityChanged && activity.capacity) {
+    const running = runningForActivity(id);
+    if (
+      running.length > activity.capacity ||
+      running.some((row) => row.room_number > activity.capacity)
+    )
+      throw Object.assign(
+        new Error("Finish the active spots above this limit before reducing capacity."),
+        { status: 409 }
+      );
+  }
   db.prepare(
     `UPDATE activities
-     SET name = ?, name_es = ?, name_hmn = ?, name_so = ?,
+     SET capacity = ?, name = ?, name_es = ?, name_hmn = ?, name_so = ?,
          duration_minutes = ?, time_limit_enabled = ?,
          availability_window_enabled = ?, availability_start = ?, availability_end = ?,
          weekly_window_enabled = ?, weekly_days = ?,
@@ -1219,6 +1256,7 @@ export function updateActivity(id, payload) {
          alarm_minutes_before = ?, icon = ?, active = ?, updated_at = CURRENT_TIMESTAMP
      WHERE id = ?`
   ).run(
+    activity.capacity,
     activity.name,
     activity.name_es,
     activity.name_hmn,
@@ -1255,6 +1293,7 @@ export function updateActivity(id, payload) {
     try {
       rebalanceActiveWaitingSchedule();
     } catch (error) {
+      if (capacityChanged) throw error;
       return {
         ...updated,
         active_schedule_warning:
@@ -1293,7 +1332,7 @@ export function applyDefaultActivities() {
 export function getActiveScheduledItems() {
   const { dashboardDayStart, checkInIdFloor } = getCurrentDashboardDayContext();
   return rows(
-    `SELECT sai.*, ci.language, ci.checked_in_at
+    `SELECT sai.*, (SELECT capacity FROM activities WHERE id=sai.activity_id) AS capacity, ci.language, ci.checked_in_at
      FROM scheduled_activity_items sai
      JOIN check_ins ci ON ci.id = sai.check_in_id
      WHERE ci.status IN (${ACTIVE_STATUSES.map(() => "?").join(",")})
@@ -1307,7 +1346,7 @@ export function getActiveScheduledItems() {
 function getScheduledItemsForActiveCheckIns() {
   const { dashboardDayStart, checkInIdFloor } = getCurrentDashboardDayContext();
   return rows(
-    `SELECT sai.*, ci.language, ci.checked_in_at
+    `SELECT sai.*, (SELECT capacity FROM activities WHERE id=sai.activity_id) AS capacity, ci.language, ci.checked_in_at
      FROM scheduled_activity_items sai
      JOIN check_ins ci ON ci.id = sai.check_in_id
      WHERE ci.status IN (${ACTIVE_STATUSES.map(() => "?").join(",")})
@@ -1398,7 +1437,7 @@ export function createCheckIn({ activityIds, language, signIn }) {
   const guestContext = prepareGuestForCheckIn(signIn || {});
   const placeholders = activityIds.map(() => "?").join(",");
   const activities = rows(
-    `SELECT id, name, name_es, name_hmn, name_so,
+    `SELECT id, capacity, name, name_es, name_hmn, name_so,
             duration_minutes, time_limit_enabled, availability_window_enabled,
             availability_start, availability_end,
             weekly_window_enabled, weekly_days,
@@ -1594,7 +1633,7 @@ export function getDashboardData() {
 
   const scheduledItems = rows(
     `SELECT
-       sai.*, ci.language, ci.checked_in_at, ci.sign_in_type,
+       sai.*, (SELECT capacity FROM activities WHERE id=sai.activity_id) AS capacity, ci.language, ci.checked_in_at, ci.sign_in_type,
        g.first_name, g.last_name
      FROM scheduled_activity_items sai
      JOIN check_ins ci ON ci.id = sai.check_in_id
@@ -1701,6 +1740,25 @@ export function updateScheduledItemStatus(id, status) {
   }
 
   const transaction = db.transaction(() => {
+    if (status === "In Progress" && item.status !== "In Progress") {
+      const capacity = one("SELECT capacity FROM activities WHERE id = ?", [
+        item.activity_id
+      ])?.capacity;
+      if (capacity) {
+        const running = runningForActivity(item.activity_id);
+        if (running.length >= capacity)
+          throw Object.assign(
+            new Error("All spots are busy. Complete or skip a guest before starting another."),
+            { status: 409 }
+          );
+        if (!item.is_timed) {
+          const occupied = new Set(running.map((row) => row.room_number));
+          let spot = 1;
+          while (occupied.has(spot)) spot++;
+          db.prepare("UPDATE scheduled_activity_items SET room_number=? WHERE id=?").run(spot, id);
+        }
+      }
+    }
     if (status === "In Progress" && item.is_timed && item.status !== "In Progress") {
       const settings = getSettings();
       const repairedItems = repairScheduleAfterMove({
@@ -1831,7 +1889,7 @@ export function rescheduleScheduledItem(id, targetStartValue) {
 export function reorderCheckInItems(checkInId, orderedIds) {
   ensureCurrentDashboardDay();
   const timedItems = rows(
-    `SELECT * FROM scheduled_activity_items
+    `SELECT *, (SELECT capacity FROM activities WHERE id=scheduled_activity_items.activity_id) AS capacity FROM scheduled_activity_items
      WHERE check_in_id = ? AND is_timed = 1`,
     [checkInId]
   );
@@ -1859,6 +1917,7 @@ export function reorderCheckInItems(checkInId, orderedIds) {
   const rescheduled = scheduleActivities({
     activities: ordered.map((item) => ({
       id: item.activity_id,
+      capacity: item.capacity,
       name: item.activity_name,
       duration_minutes: item.duration_minutes,
       time_limit_enabled: true,

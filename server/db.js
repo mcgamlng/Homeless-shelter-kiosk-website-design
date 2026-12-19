@@ -31,6 +31,7 @@ export const OLD_DEFAULT_ACTIVITY_NAMES = [
 export const DEFAULT_ACTIVITIES = [
   {
     name: "Showers",
+    capacity: 4,
     minutes: 30,
     icon: "shower",
     timed: true,
@@ -61,6 +62,7 @@ export const DEFAULT_ACTIVITIES = [
   },
   {
     name: "Beds",
+    capacity: 5,
     minutes: 10,
     icon: "bed",
     timed: false,
@@ -122,6 +124,15 @@ function migrateDatabase(database) {
   ensureColumn(database, "activities", "yearly_window_enabled", "INTEGER NOT NULL DEFAULT 0");
   ensureColumn(database, "activities", "yearly_start", "TEXT NOT NULL DEFAULT '01-01'");
   ensureColumn(database, "activities", "yearly_end", "TEXT NOT NULL DEFAULT '12-31'");
+  if (!tableColumns(database, "activities").has("capacity")) {
+    database.transaction(() => {
+      ensureColumn(database, "activities", "capacity", "INTEGER");
+      database.exec(`UPDATE activities SET capacity = CASE
+        WHEN lower(trim(name)) IN ('shower', 'showers') THEN 4
+        WHEN lower(trim(name)) IN ('bed', 'beds') THEN 5
+        WHEN time_limit_enabled = 1 THEN 1 ELSE NULL END`);
+    })();
+  }
   ensureColumn(database, "activities", "daily_limit_enabled", "INTEGER NOT NULL DEFAULT 0");
   ensureColumn(database, "activities", "daily_limit", "INTEGER");
   ensureColumn(database, "activities", "waitlist_enabled", "INTEGER NOT NULL DEFAULT 0");
@@ -556,7 +567,7 @@ function insertPresetActivity(database, activity, sortOrder) {
   database
     .prepare(
       `INSERT INTO activities
-       (name, name_es, name_hmn, name_so,
+       (capacity, name, name_es, name_hmn, name_so,
         duration_minutes, time_limit_enabled, availability_window_enabled,
         availability_start, availability_end,
         weekly_window_enabled, weekly_days,
@@ -564,12 +575,13 @@ function insertPresetActivity(database, activity, sortOrder) {
         yearly_window_enabled, yearly_start, yearly_end,
         daily_limit_enabled, daily_limit, waitlist_enabled, confirmed_spots, waitlist_spots,
         alarm_enabled, alarm_minutes_before, icon, active, sort_order)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
                ?, ?,
                0, 1, 31, 0, '01-01', '12-31',
                ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`
     )
     .run(
+      activity.capacity ?? (activity.timed === false ? null : 1),
       activity.name,
       translations.name_es,
       translations.name_hmn,

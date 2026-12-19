@@ -1,4 +1,3 @@
-import { roomCount } from "../../shared/showerRooms.js";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowDown,
@@ -230,10 +229,10 @@ export default function Dashboard() {
         return !query.trim() || matchingIds.has(Number(activity.id));
       })
       .flatMap((activity) =>
-        Array.from({ length: roomCount(activity.name) }, (_, index) => ({
+        Array.from({ length: activity.capacity || 1 }, (_, index) => ({
           ...activity,
           id: [activity.id, index + 1].join("/"),
-          name: roomCount(activity.name) > 1 ? "Shower " + (index + 1) : activity.name
+          name: (activity.capacity || 1) > 1 ? spotLabel(activity.name, index + 1) : activity.name
         }))
       );
   }, [activityFilter, data, query, timedItems]);
@@ -763,11 +762,13 @@ function UntimedQueue({ data, items, onClearGuest, onStatus }) {
                   </strong>
                   <span>
                     {roomLabel(item)}
-                    {item.service_spot_status === "waitlist"
-                      ? ` - Waitlist #${item.service_spot_number || ""}`
-                      : item.service_spot_number
-                        ? ` - Spot #${item.service_spot_number}`
-                        : ""}
+                    {item.status === "In Progress" && item.capacity
+                      ? ""
+                      : item.service_spot_status === "waitlist"
+                        ? ` - Waitlist #${item.service_spot_number || ""}`
+                        : item.service_spot_number
+                          ? ` - Spot #${item.service_spot_number}`
+                          : ""}
                   </span>
                 </div>
                 <span
@@ -1262,8 +1263,17 @@ function ceilToHour(date) {
   return next;
 }
 
+function spotLabel(name, number) {
+  const label = /^showers?$/i.test(name.trim())
+    ? "Shower"
+    : /^beds?$/i.test(name.trim())
+      ? "Bed"
+      : name;
+  return label + " " + number;
+}
+
 function roomLabel(item) {
-  return roomCount(item.activity_name) > 1
-    ? "Shower " + (item.room_number || 1)
+  return item.capacity > 1 && (item.is_timed || item.status === "In Progress")
+    ? spotLabel(item.activity_name, item.room_number || 1)
     : item.activity_name;
 }

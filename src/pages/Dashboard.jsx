@@ -28,6 +28,16 @@ export default function Dashboard() {
   const staffToken = sessionStorage.getItem("lh-admin-token") || "";
   const [data, setData] = useState(null);
   const [query, setQuery] = useState("");
+  const [compactCalendar, setCompactCalendar] = useState(
+    () => window.matchMedia("(max-width: 640px)").matches
+  );
+  useEffect(() => {
+    const media = window.matchMedia("(max-width: 640px)");
+    const resize = () => setCompactCalendar(media.matches);
+    media.addEventListener("change", resize);
+    return () => media.removeEventListener("change", resize);
+  }, []);
+  const [lane, setLane] = useState("all");
   const [activityFilter, setActivityFilter] = useState("all");
   const [message, setMessage] = useState("");
   const [mobilePanel, setMobilePanel] = useState("overview");
@@ -246,6 +256,19 @@ export default function Dashboard() {
       }, {}),
     [timedItems]
   );
+  const selectedLane = timedActivities.find((activity) => activity.id === lane);
+  const visibleLanes = useMemo(
+    () =>
+      selectedLane
+        ? [selectedLane]
+        : [...timedActivities].sort(
+            (a, b) =>
+              Number(Boolean(itemsByActivity[b.id])) - Number(Boolean(itemsByActivity[a.id]))
+          ),
+    [selectedLane, timedActivities, itemsByActivity]
+  );
+  const cardLanes = compactCalendar ? visibleLanes : [];
+  const gridLanes = compactCalendar ? [] : visibleLanes;
   const staffActionItems = useMemo(
     () => getStaffActionItems(data?.scheduledItems || [], clockNow, 5, Infinity),
     [clockNow, data?.scheduledItems]
@@ -503,14 +526,20 @@ export default function Dashboard() {
             <input
               placeholder="Search guest name"
               value={query}
-              onChange={(event) => setQuery(event.target.value)}
+              onChange={(event) => {
+                setLane("all");
+                setQuery(event.target.value);
+              }}
             />
           </label>
           <label className="control-field">
             <Filter size={18} />
             <select
               value={activityFilter}
-              onChange={(event) => setActivityFilter(event.target.value)}
+              onChange={(event) => {
+                setLane("all");
+                setActivityFilter(event.target.value);
+              }}
             >
               <option value="all">All activities</option>
               {data.activities
@@ -535,8 +564,25 @@ export default function Dashboard() {
                 <CalendarDays size={24} />
                 Today&apos;s Timed Activity Calendar
               </h2>
-              <p>Timed services are placed into open time blocks after each guest checks in.</p>
+              <p>
+                {selectedLane ? itemsByActivity[lane]?.length || 0 : timedItems.length} timed
+                bookings &middot; {visibleLanes.length} service{" "}
+                {visibleLanes.length === 1 ? "spot" : "spots"}
+              </p>
             </div>
+            <select
+              className="calendar-spot"
+              aria-label="Service spot"
+              value={selectedLane ? lane : "all"}
+              onChange={(event) => setLane(event.target.value)}
+            >
+              <option value="all">All service spots</option>
+              {timedActivities.map((activity) => (
+                <option key={activity.id} value={activity.id}>
+                  {activity.name} ({itemsByActivity[activity.id]?.length || 0})
+                </option>
+              ))}
+            </select>
             <span className="calendar-range">
               {formatTime(calendar.start)} - {formatTime(calendar.end)}
             </span>
@@ -551,7 +597,7 @@ export default function Dashboard() {
           ) : (
             <>
               <div className="mobile-schedule-list">
-                {timedActivities.map((activity) => (
+                {cardLanes.map((activity) => (
                   <section className="mobile-activity-group" key={activity.id}>
                     <ActivityLaneHeading activity={activity} />
                     {(itemsByActivity[activity.id] || []).map((item) => (
@@ -576,7 +622,7 @@ export default function Dashboard() {
                   className="activity-calendar"
                   style={{
                     "--calendar-height": `${calendar.height}px`,
-                    "--lane-count": timedActivities.length
+                    "--lane-count": visibleLanes.length
                   }}
                 >
                   <div className="time-gutter">
@@ -589,7 +635,7 @@ export default function Dashboard() {
                       ))}
                     </div>
                   </div>
-                  {timedActivities.map((activity) => (
+                  {gridLanes.map((activity) => (
                     <section className="activity-lane" key={activity.id}>
                       <div className="lane-header">
                         <ActivityLaneHeading activity={activity} />

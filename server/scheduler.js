@@ -575,35 +575,66 @@ export function rebalanceWaitingSchedule({
   const workingItems = fixedItems.filter((item) => item.status === "In Progress");
   const waiting = normalized.filter((item) => item.status === "Waiting");
 
-  while (waiting.length > 0) {
-    const candidates = waiting.map((item) => {
-      const itemBounds = requireActivityWindow(now, item, settings);
-      const itemCheckIn = roundUpToFiveMinutes(parseStoredDate(item.checked_in_at));
-      const slot = findRoomSlot(item.capacity, {
-        activityId: item.activity_id,
-        guestId: item.guest_id,
-        durationMinutes: item.duration_minutes,
-        minStart: maxDate(scheduleFloor, itemBounds.start, itemCheckIn),
-        existingItems: workingItems,
-        bufferMinutes,
-        maxEnd: minDate(workdayEnd, itemBounds.end)
-      });
-      return {
-        item,
-        activityId: item.activity_id,
-        guestId: item.guest_id,
-        itemId: item.id,
-        slot,
-        fit: getSlotFitScore({
-          slot,
-          activityId: item.activity_id,
-          guestId: item.guest_id,
+  // Only reservations for the same guest or activity can change a slot.
+  // Share results between guests with identical busy intervals in other lanes.
+  const byGuest = new Map();
+  const byActivity = new Map();
+  const cache = new Map();
+  function index(item) {
+    for (const [map, id] of [
+      [byGuest, Number(item.guest_id)],
+      [byActivity, Number(item.activity_id)]
+    ]) {
+      if (!map.has(id)) map.set(id, []);
+      map.get(id).push(item);
+    }
+    cache.delete(Number(item.activity_id));
+  }
+  workingItems.forEach(index);
+  const requests = waiting.map((item) => {
+    const bounds = requireActivityWindow(now, item, settings);
+    const arrival = roundUpToFiveMinutes(parseStoredDate(item.checked_in_at));
+    return {
+      item,
+      minStart: maxDate(scheduleFloor, bounds.start, arrival),
+      maxEnd: minDate(workdayEnd, bounds.end)
+    };
+  });
+  while (requests.length) {
+    const candidates = requests.map(({ item, minStart, maxEnd }) => {
+      const activityId = Number(item.activity_id);
+      const guestId = Number(item.guest_id);
+      const busy = byGuest.get(guestId) || [];
+      if (!cache.has(activityId)) cache.set(activityId, new Map());
+      const slots = cache.get(activityId);
+      const key = JSON.stringify([
+        item.capacity,
+        item.duration_minutes,
+        +minStart,
+        +maxEnd,
+        busy.map((other) =>
+          Number(other.activity_id) === activityId
+            ? [guestId, other.id]
+            : [other.scheduled_start, other.scheduled_end]
+        )
+      ]);
+      if (!slots.has(key)) {
+        const existingItems = (byActivity.get(activityId) || []).concat(
+          busy.filter((other) => Number(other.activity_id) !== activityId)
+        );
+        const options = {
+          activityId,
+          guestId,
           durationMinutes: item.duration_minutes,
-          existingItems: workingItems,
+          minStart,
+          existingItems,
           bufferMinutes,
-          activityEnd: minDate(workdayEnd, itemBounds.end)
-        })
-      };
+          maxEnd
+        };
+        const slot = findRoomSlot(item.capacity, options);
+        slots.set(key, { slot, fit: getSlotFitScore({ ...options, slot, activityEnd: maxEnd }) });
+      }
+      return { item, activityId, guestId, itemId: item.id, ...slots.get(key) };
     });
     candidates.sort(compareAutomaticCandidates);
     const { item, slot } = candidates[0];
@@ -613,10 +644,10 @@ export function rebalanceWaitingSchedule({
       scheduled_start: slot.start.toISOString(),
       scheduled_end: slot.end.toISOString()
     };
-    workingItems.push(rescheduled);
+    index(rescheduled);
     repaired.set(Number(item.id), rescheduled);
-    waiting.splice(
-      waiting.findIndex((candidate) => Number(candidate.id) === Number(item.id)),
+    requests.splice(
+      requests.findIndex((candidate) => candidate.item === item),
       1
     );
   }

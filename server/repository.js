@@ -1551,13 +1551,7 @@ export function createCheckIn({ activityIds, language, signIn }) {
       );
       usageBefore.set(Number(activity.id), (usageBefore.get(Number(activity.id)) || 0) + 1);
     });
-    // The initial booking already fits. Preserve it if older waiting items
-    // can no longer be repacked before closing.
-    try {
-      rebalanceActiveWaitingSchedule(checkedAt);
-    } catch (error) {
-      if (error.status !== 409) throw error;
-    }
+    // The booking already fits around existing reservations. Keep their times stable.
     return checkInId;
   });
 

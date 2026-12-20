@@ -6191,9 +6191,10 @@ main.tv-main {
 
 .system-control-actions {
   grid-column: 1 / -1;
-  display: grid;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 0.6rem;
-  justify-items: start;
   min-width: 0;
   width: 100%;
 }
@@ -6203,10 +6204,16 @@ main.tv-main {
   justify-self: start;
 }
 
-.system-toggle-field {
+.system-control-actions .system-toggle-field {
+  display: flex;
+  align-items: center;
+  gap: 10px;
   min-height: 44px;
   min-width: 0;
-  width: min(100%, 320px);
+  max-width: 100%;
+  padding: 8px 14px;
+  border-radius: 12px;
+  cursor: pointer;
   justify-content: flex-start;
   border: 2px solid var(--lh-navy);
   background: var(--lh-warm-white);
@@ -6217,7 +6224,8 @@ main.tv-main {
   overflow-wrap: anywhere;
 }
 
-.system-toggle-field input {
+.system-control-actions .system-toggle-field input {
+  margin: 0;
   flex: 0 0 auto;
   width: 18px;
   height: 18px;
@@ -6801,7 +6809,8 @@ main.tv-main {
   }
 
   .system-control-actions {
-    justify-items: stretch;
+    flex-direction: column;
+    align-items: stretch;
   }
 
   .network-current > svg {

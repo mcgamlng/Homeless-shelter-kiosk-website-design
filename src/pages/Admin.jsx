@@ -1801,8 +1801,8 @@ export default function Admin({ section = "activities" }) {
                 <div>
                   <strong>Automatic Raspberry Pi updates</strong>
                   <p>
-                    Optional background update. When turned on, the Raspberry Pi checks GitHub,
-                    every two weeks and rebuilds and restarts the server when an update is needed.
+                    When enabled, the Pi checks GitHub every two weeks and restarts the server
+                    after installing an update.
                   </p>
                   <span className={`system-status-pill ${autoUpdateStatus?.active ? "is-on" : ""}`}>
                     {!autoUpdateStatus ? "Unverified" : autoUpdateStatus.active ? "On" : "Off"}

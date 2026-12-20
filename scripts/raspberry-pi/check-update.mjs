@@ -47,7 +47,12 @@ run("free", "-h");
 run("df", "-h", ".", file);
 run("node", "--version");
 run("git", "log", "-1", "--oneline");
-run("sudo", "-v");
+// Validating a sudo timestamp can prompt even when the restart is allowed.
+try {
+  execFileSync("sudo", ["-n", "-l", "systemctl", "restart", unit], {stdio: "ignore"});
+} catch {
+  throw Error("Cannot confirm permission to restart listening-house.service. Ask the Pi administrator to check sudo permissions.");
+}
 const db = new Database(file, { readonly: true, fileMustExist: true });
 const backupDir = fs.mkdtempSync(path.join(process.env.HOME, "listening-house-backup-"));
 const backup = path.join(backupDir, "kiosk.sqlite");
@@ -77,7 +82,7 @@ run("npm", "install", "--include=dev", "--no-audit", "--no-fund");
 run("npm", "test");
 run("npm", "run", "build");
 const start = performance.now();
-run("sudo", "systemctl", "restart", unit);
+run("sudo", "-n", "systemctl", "restart", unit);
 let healthy = false;
 for (let i = 0; i < 60; i++) {
   try {

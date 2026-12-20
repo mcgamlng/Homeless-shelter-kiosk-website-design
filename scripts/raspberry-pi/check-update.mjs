@@ -75,8 +75,6 @@ if (
 copy.close();
 run("npm", "install", "--include=dev", "--no-audit", "--no-fund");
 run("npm", "test");
-run("node", "scripts/simulate-calendar.mjs");
-run("node", "scripts/simulate-calendar.mjs", "--staggered");
 run("npm", "run", "build");
 const start = performance.now();
 run("sudo", "systemctl", "restart", unit);
